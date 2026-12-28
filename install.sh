@@ -81,6 +81,34 @@ detect_distro() {
 pkg_update()  { if [ "$FAMILY" = deb ]; then apt-get update -qq; else "$PKG" makecache -q; fi; }
 pkg_install() { if [ "$FAMILY" = deb ]; then apt-get install -y -qq "$@"; else "$PKG" install -y -q "$@"; fi; }
 
+# ---------------------------------------------------------------- pré-requisitos
+ensure_prereqs() {
+  info "Verificando pré-requisitos..."
+  local missing=() cmd
+  # comando -> pacote (nomes iguais em deb e rpm, exceto onde indicado)
+  for cmd in curl wget openssl gpg awk zcat tar sed grep hostname; do
+    command -v "$cmd" >/dev/null 2>&1 && continue
+    case "$cmd" in
+      gpg)      [ "$FAMILY" = deb ] && missing+=(gnupg) || missing+=(gnupg2) ;;
+      awk)      missing+=(gawk) ;;
+      zcat)     missing+=(gzip) ;;
+      hostname) missing+=(hostname) ;;
+      *)        missing+=("$cmd") ;;
+    esac
+  done
+  if [ "$FAMILY" = deb ]; then
+    dpkg -s ca-certificates >/dev/null 2>&1 || missing+=(ca-certificates)
+    dpkg -s apt-transport-https >/dev/null 2>&1 || missing+=(apt-transport-https)
+  else
+    rpm -q ca-certificates >/dev/null 2>&1 || missing+=(ca-certificates)
+  fi
+  if [ "${#missing[@]}" -gt 0 ]; then
+    info "Instalando: ${missing[*]}"
+    pkg_update
+    pkg_install "${missing[@]}"
+  fi
+  ok "Pré-requisitos presentes."
+}
 # ---------------------------------------------------------------- menu
 ask_menu() {
   if [ -z "$COMPONENT" ]; then
@@ -334,6 +362,7 @@ summary() {
 
 # ---------------------------------------------------------------- main
 detect_distro
+ensure_prereqs
 ask_menu
 echo; info "Plano: componente=$COMPONENT${DB:+, banco=$DB}, Zabbix=$TRACK"
 if [ "$ASSUME_YES" -ne 1 ]; then read -rp "Continuar? [S/n]: " a; case "${a:-S}" in [sS]*) ;; *) exit 0;; esac; fi
